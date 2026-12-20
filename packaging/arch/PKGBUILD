@@ -1,0 +1,76 @@
+# Maintainer: George Treacy <george@example.invalid>
+#
+# Cage with the opt-in Alt+Tab switcher (-S).
+#
+# Arch's 'cage' package is the stock release, and knows nothing about this
+# patch, so a plain 'pacman -Syu' replaces /usr/bin/cage and silently takes
+# Alt+Tab away from a session that needs it.  This package builds *this branch*
+# instead, and claims 'cage' (provides=, conflicts=) rather than sitting beside
+# it and leaving two things wanting the same path.
+#
+# Build from the branch, by tag-per-build or from the source URL:
+#
+#   makepkg -si                  # builds the pinned commit below
+#   makepkg -si --noextract      # or build an already-checked-out tree in place
+#
+# The source is a git URL on purpose: the patch is a branch, not a release, so
+# pinning a commit is the only honest version story.  Bump _commit (and pkgrel)
+# when the branch moves.
+
+pkgname=cage-switcher
+pkgver=0.3.1.r378.fad73cf7
+pkgrel=1
+_commit=fad73cf7cf885005f58a517017d397233853f381
+pkgdesc="A kiosk compositor for Wayland (with the opt-in Alt+Tab switcher)"
+arch=('x86_64')
+url="https://www.hjdskes.nl/projects/cage/"
+license=('MIT')
+depends=('glibc' 'wayland' 'wlroots0.20' 'libxkbcommon')
+optdepends=('polkit: System privilege control. Required if not using seatd service'
+            'xorg-server-xwayland: X11 support')
+provides=('cage' 'wayland-compositor')
+conflicts=('cage')
+makedepends=('git' 'meson' 'ninja' 'scdoc' 'wayland-protocols')
+options=('!lto')
+source=("cage-switcher::git+https://github.com/gmtreacy/cage.git#branch=feat/alt-tab-switcher")
+sha256sums=('SKIP')
+
+pkgver() {
+	cd cage-switcher
+	# the tree's own project version, so pkgver tracks the branch rather than
+	# being stamped by hand; 'r<count>.<sha>' makes two builds of the same
+	# version distinguishable.
+	printf '%s.r%s.%s' \
+		"$(sed -n "s/^\s*version:\s*'\([^']*\)'.*/\1/p" meson.build | head -1)" \
+		"$(git rev-list --count HEAD)" "$(git rev-parse --short=8 HEAD)"
+}
+
+prepare() {
+	cd cage-switcher
+	git checkout --detach "$_commit"   # build exactly the pinned commit
+}
+
+build() {
+	cd cage-switcher
+	meson setup --prefix=/usr --buildtype=release -Dwerror=false build
+	ninja -C build
+}
+
+check() {
+	cd cage-switcher
+	# Nothing runnable here without a compositor.  The switcher's own tests need
+	# a headless host, a nested Cage and a virtual keyboard; run them by hand:
+	#
+	#   ~/soper/weston/probes/switcher-test.sh       ./build/cage
+	#   ~/soper/weston/probes/switcher-stack-test.sh ./build/cage
+	#
+	# The second is the one that matters -- it fails if Alt+Tab changes focus
+	# without changing what is drawn, which is the bug the first cut shipped.
+	:
+}
+
+package() {
+	cd cage-switcher
+	DESTDIR="$pkgdir" ninja -C build install
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
